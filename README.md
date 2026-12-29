@@ -1,5 +1,7 @@
 # VramOptimizer（显存优化与实时监控插件）
 
+**中文** | [English](README.en.md)
+
 面向 **NoviceSuccubusLillia**（Unity `2022.3.62f2` Built-in 管线 + IL2CPP + BepInEx 6）的无损运行时显存优化与调试监控插件。
 
 > **版本兼容性说明**：本插件已验证兼容 **NoviceSuccubusLillia 游戏版本 `v1.1` 与 `v1.3.2`**。若游戏更新至更高版本（`> v1.3.2`），因 IL2CPP 符号、场景资源或字段签名可能发生变化，请使用 **AI 工具**（如 Antigravity / Claude Code / Codex 等）基于新版 `BepInEx\interop\` 重新扫描接口并自动适配兼容后再重新编译使用。
