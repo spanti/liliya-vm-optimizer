@@ -59,6 +59,22 @@
 
 ## 三、安装、启用与卸载
 
+### 前置需求：BepInEx 6 (`Unity.IL2CPP-win-x64`)
+
+本插件依赖 **BepInEx 6 (`Unity.IL2CPP-win-x64`)**（实测版本：**`BepInEx 6.0.0-be.788`**）。  
+> 注意：**BepInEx 5 不支持 Unity IL2CPP 游戏**，请务必使用 **BepInEx 6 IL2CPP** 版本。
+
+- **BepInEx GitHub 仓库**：https://github.com/BepInEx/BepInEx
+- **BepInEx 6 (IL2CPP) Bleeding Edge 构建下载**：https://builds.bepinex.dev/projects/bepinex_be
+- **BepInEx 官方文档**：https://docs.bepinex.dev/
+
+**前置安装步骤**：
+1. 在上述构建页面下载最新的 **`BepInEx-Unity.IL2CPP-win-x64-*.zip`**。
+2. 解压至游戏根目录（与 `NoviceSuccubusLillia.exe` 同级，确保出现 `winhttp.dll`、`doorstop_config.ini`、`BepInEx\` 与 `dotnet\`）。
+3. 先启动一次游戏至标题界面后关闭，让 BepInEx 自动生成 `BepInEx\interop\`，再安装本插件。
+
+### 插件安装与卸载
+
 - **运行环境**：已安装 BepInEx 6 (IL2CPP) 的 **NoviceSuccubusLillia `v1.1` / `v1.3.2`** 游戏目录（与 `MosaicOff.dll` 完全兼容；更高游戏版本请使用 AI 工具重新适配并编译）。
 - **安装位置**：将预编译产物 [`dist/VramOptimizer.dll`](dist/VramOptimizer.dll)（或自行构建的 `VramOptimizer.dll`）放入游戏目录下的 `BepInEx\plugins\`；如需预设配置，可将 [`config/local.novicesuccubus.vram_optimizer.cfg`](config/local.novicesuccubus.vram_optimizer.cfg) 复制到 `BepInEx\config\`。
 - **插件完全无损**：不修改任何游戏原资源文件、存档或可执行程序。
