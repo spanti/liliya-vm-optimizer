@@ -36,6 +36,13 @@
 | **4K 字体图集** | 19 张 (`304 MB`) | 19 张 (`304 MB`) | 7 张 (`112 MB`) | 7 张 (`112 MB`) | 4 张 (`64 MB`) | **3 张 (`48 MB`, orphans=0)** |
 | **`ErrorLog.log`** | — | `0 B` | `0 B` | `0 B` | `0 B` | **`0 B`** |
 
+- **`v1.3.0`**
+  - **帧率与流畅度性能增强模块（`[Performance]`，全项可配置）**：
+    - **CPU 物理与动画**：`DynamicBone` 降频 `30Hz` + `18m` 远距休眠（后台自动覆盖新刷出 NPC）、`MagicaCloth2` 降频 `45Hz`（最大子步 `2`）、屏幕外 NPC `Animator` 设为 `CullUpdateTransforms`（不触碰主角/立绘/UI）、`skinWeights=TwoBones`。
+    - **GPU 渲染与后处理**：关闭 `PostProcessVolume` 高开销 `AO`/`DoF`/`MotionBlur`/`SSR`（保留调色/泛光/暗角）、关闭侧边立绘相机 `PostProcessLayer`（保持 `512×1024` 清晰度）、`TranslucentImage` 模糊源限频 `15Hz`、关闭软粒子、限制 `pixelLightCount=2`。
+    - **地形与植被**：`heightmapPixelError=16`、`detailObjectDistance=40m`（密度上限 `0.5`）、关闭地形自身投影、限制 `CritiasFoliage` 草丛距离 `45m`。
+    - **流式与平滑**：`asyncUploadTimeSlice=8ms`、`asyncUploadBufferSize=64MB`；`TrimProcessWorkingSet` 默认改为 `false`（消除切图后缺页微卡顿）、`FontDedupIntervalSeconds` 默认改为 `8s`。
+  - **HUD 与日志新增实时帧率监控**：显示 `FPS`、平均帧时间（`ms`）与 `1% Low FPS`。
 - **`v1.2.1`** 保留原生 `2560×1440`、`512×1024` 清晰侧边立绘（`CharRederTexture` `6.0 MB`）、树木、实时阴影与 `mipLimit=1`：相对 `v1.0.3` 显存累计削减 **`-1,315.8 MB`（-44.8%）**；相对 `v1.0.4` 含缩略图缓存峰值（`3,133.6 MB`）累计削减 **`-1,510.6 MB`（-48.2%）**。
 - 扣除 `Shrine_game` 打包期不可消除的静态合批网格底噪（`~750 MB`）后，**可优化部分显存已砍掉超 60%**；**物理内存驻留（WorkingSet）已压至 `573.8 MB`（Peak `1,282.1 MB`，-79.6%）**。
 
@@ -76,6 +83,7 @@
   - `GPU DRIVER MEM`：Unity 报告的图形驱动内存及历史峰值（`Pk`）
   - `TEXTURE MEM (NS)`：`Texture.currentTextureMemory` 及非流式贴图占用（`NS`）
   - `LIMIT / CACHE / PROBE`：`M`=`globalTextureMipmapLimit`、`A`=`MSAA`、`P`=`dressBundlePins` 数量、`S`=`AddressableSpriteCache` 数量
+  - **右上角实时帧率**：`FPS:60 (16.7ms | 1%L 48)`（基于最近 120 帧无缩放帧时间，同步写入 `F9` 的 `[Stats:...]` 日志）
 - **实时双曲线折线图（最近 60s）**：
   - **青色曲线**：`GPU Gfx`（驱动图形内存）
   - **蓝色曲线 + 面积填充**：`TexMem`（当前贴图显存）
@@ -135,7 +143,7 @@
 | `PruneUnusedSpriteCacheOnSceneChange` | `true` | 切场景时清理未使用的 `AddressableSpriteCache` 与 `DressManager.spriteHandleCache` 句柄 |
 | `UnloadIdleAudioClips` | `true` | 切场景与 `F10` 时对未在播放的 `AudioClip` 执行 `UnloadAudioData()`（播放时自动重载） |
 | `UnloadUnusedAssetsOnSceneChange` | `true` | 切场景时自动执行 `Resources.UnloadUnusedAssets()` 与双引擎 GC（.NET 6 LOH 压缩 + IL2CPP） |
-| `TrimProcessWorkingSet` | `true` | 清理后调用 Win32 `EmptyWorkingSet` 整理冷内存页，压低物理内存驻留（WorkingSet） |
+| `TrimProcessWorkingSet` | `false` | 清理后调用 Win32 `EmptyWorkingSet` 整理冷内存页（`v1.3.0` 默认 `false` 以免 16 GB+ 机器切场景缺页微卡顿；低内存电脑可设为 `true`） |
 | `CleanupCooldownSeconds` | `5.0` | 两次自动清理之间的最小冷却时间（秒）；快速切场景可调至 `1.0` |
 
 ### `[Fonts]`
@@ -144,9 +152,29 @@
 | `DeduplicateStaticFontAtlases` | `true` | 自动将 NPC 包重复带入的同名静态字体（`Font_SC`/`Font_TC`/`Font_Japanese`）重定向至内置主图集并卸载重复 4K 图集（**约省 240 MB**） |
 | `DeduplicateDynamicFontAssets` | `true` | 自动将同名重复动态字体（如 `Font_English`）引用合并至主字体并清理副本图集（**约再省 20 MB**） |
 | `MergeBloatedDynamicFonts` | `true` | 自动将字符极少（`<64`）却占 4K 的冗余动态字体（如 `English SDF`）合并至同源小图集字体并清空（**立省 16 MB 显存+内存**） |
-| `FontDedupIntervalSeconds` | `3.0` | 后台轻量巡检新刷出 NPC 重复字体的间隔（秒，`0`=仅切场景/`F10` 时执行） |
+| `FontDedupIntervalSeconds` | `8.0` | 后台轻量巡检新刷出 NPC 重复字体与动态骨骼的间隔（秒，`v1.3.0` 默认 `8`，`0`=仅切场景/`F10` 时执行） |
 | `OptimizeDynamicFontAtlases` | `false` | 仅清理多页 `Dynamic` 动态字体（默认关闭；绝不改写 `atlasWidth`/`atlasHeight`） |
 | `ClearDynamicFontsOnSceneChange` | `false` | 切场景时是否清理多页动态字体（需配合 `OptimizeDynamicFontAtlases=true`） |
+
+### `[Performance]`（`v1.3.0` 帧率与流畅度增强）
+| 配置项 | 默认值 | 说明 |
+|---|---:|---|
+| `OptimizeDynamicBones` | `true` | 开启 `DynamicBone` 降频与远距休眠（显著降低多 NPC 场景 CPU 主线程耗时） |
+| `DynamicBoneUpdateRate` | `30` | `DynamicBone` 目标更新频率（Hz，`<=0` 不修改） |
+| `DynamicBoneCullDistance` | `18` | 超过该距离自动休眠（米，`<=0` 不启用） |
+| `MagicaClothSimulationFrequency` | `45` | `MagicaCloth2` 模拟频率（`30~90`，单帧子步上限 `2`，`<=0` 不修改） |
+| `OverrideSkinWeights` | `2` | 骨骼蒙皮权重上限（`-1/0`=保留，`1`/`2`/`4`，推荐 `2`） |
+| `CullOffscreenNpcAnimators` | `true` | 将屏幕外 NPC 的 `Animator` 设为 `CullUpdateTransforms`（不触碰主角/立绘/UI） |
+| `TranslucentImageMaxUpdateRate` | `15` | 限制 `TranslucentImage` 模糊源最大刷新率（Hz，`<=0` 不限制） |
+| `DisableExpensivePostEffects` | `true` | 关闭 `PostProcessVolume` 中的 `AO`/`DoF`/`MotionBlur`/`SSR`（保留调色/泛光/暗角） |
+| `DisableSidePortraitPostProcess` | `true` | 关闭侧边立绘相机 `PostProcessLayer`（保留 `512×1024` 清晰度） |
+| `TerrainHeightmapPixelError` | `16` | 提高地形 LOD 容差以减少远山顶点数（`<=0` 不修改） |
+| `TerrainDetailDistance` | `40` | 限制地形草丛距离（米，密度上限 `0.5`，`<=0` 不修改） |
+| `DisableTerrainShadows` | `true` | 关闭地形自身投射阴影 |
+| `FoliageMaxGrassDistance` | `45` | 限制 `CritiasFoliage` 草丛最大渲染距离（米，`<=0` 不修改） |
+| `AsyncUploadTimeSliceMs` / `BufferSizeMB` | `8` / `64` | 异步贴图/网格上传时间片与缓冲池，平滑切图与换装卡顿 |
+| `DisableSoftParticles` | `true` | 关闭软粒子深度混合开销 |
+| `OverridePixelLightCount` | `2` | 前向渲染逐像素灯光数上限（`<0` 不修改） |
 
 ### `[HotkeysAndDebug]`
 | 配置项 | 默认值 | 说明 |
@@ -179,6 +207,13 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File "Build.ps1" -GameDir "<游戏根�
 
 ## 七、版本更新日志
 
+- **`v1.3.0`**
+  - **帧率与流畅度性能增强模块（`[Performance]`，全项可配置）**：
+    - **CPU 物理与动画**：`DynamicBone` 降频 `30Hz` + `18m` 远距休眠（后台自动覆盖新刷出 NPC）、`MagicaCloth2` 降频 `45Hz`（最大子步 `2`）、屏幕外 NPC `Animator` 设为 `CullUpdateTransforms`（不触碰主角/立绘/UI）、`skinWeights=TwoBones`。
+    - **GPU 渲染与后处理**：关闭 `PostProcessVolume` 高开销 `AO`/`DoF`/`MotionBlur`/`SSR`（保留调色/泛光/暗角）、关闭侧边立绘相机 `PostProcessLayer`（保持 `512×1024` 清晰度）、`TranslucentImage` 模糊源限频 `15Hz`、关闭软粒子、限制 `pixelLightCount=2`。
+    - **地形与植被**：`heightmapPixelError=16`、`detailObjectDistance=40m`（密度上限 `0.5`）、关闭地形自身投影、限制 `CritiasFoliage` 草丛距离 `45m`。
+    - **流式与平滑**：`asyncUploadTimeSlice=8ms`、`asyncUploadBufferSize=64MB`；`TrimProcessWorkingSet` 默认改为 `false`（消除切图后缺页微卡顿）、`FontDedupIntervalSeconds` 默认改为 `8s`。
+  - **HUD 与日志新增实时帧率监控**：显示 `FPS`、平均帧时间（`ms`）与 `1% Low FPS`。
 - **`v1.2.1`**
   - 将 `SidePortraitMaxHeight` 默认值恢复为 `0`，保留侧边实时立绘 `512×1024` 原画清晰度（`CharRederTexture` `6.0 MB`，按需仍可在 `.cfg` 中设为 `512`）。
   - **实测验证（`Shrine_game`，PID `11744`）**：独占显存 **`1,623.0 MB`**（共享 `26.2 MB`）、`WorkingSet 573.8 MB`（Peak `1,282.1 MB`）、`PrivateMem 4,632.4 MB`、`TexMem 1,074.5 MB`、`GPU Est 597.2 MB`、`4K_FontTexCount=3 (48 MB, orphans=0)`、`ErrorLog.log = 0 B`。
@@ -233,7 +268,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File "Build.ps1" -GameDir "<游戏根�
 ## 八、常见问题
 
 1. **按 `F9` 没有反应或没看到浮窗？**
-   - 检查 `BepInEx\LogOutput.log` 是否出现 `VramOptimizer v1.2.1 loaded.` 及 8 条 `[Patch] Applied ... (1 method(s))`。
+   - 检查 `BepInEx\LogOutput.log` 是否出现 `VramOptimizer v1.3.0 loaded.` 及 8 条 `[Patch] Applied ... (1 method(s))`。
    - 确认 `ShowOverlayOnStartup` 或 `LogStatsHotkeyVk` 未被改为 `0`。
 2. **为什么 Top 10 里的贴图总和与 `TexMem` 仍略有差异？**
    - `EstimateTextureGpuBytes` 为按格式与 Mipmap 链的理论 GPU 估算值（含 `RGB24→RGBA32` DX11 扩展）；`Texture.currentTextureMemory` 为 Unity 引擎内部统计，两者接近即可准确定位大头资产。

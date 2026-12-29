@@ -71,6 +71,8 @@ $refNamesInterop = @(
     "UnityEngine.AnimationModule.dll",
     "UnityEngine.PhysicsModule.dll",
     "BakeryRuntimeAssembly.dll",
+    "MagicaClothV2.dll",
+    "Unity.Postprocessing.Runtime.dll",
     "Unity.Addressables.dll",
     "Unity.ResourceManager.dll",
     "LeTai.Asset.TranslucentImage.dll",

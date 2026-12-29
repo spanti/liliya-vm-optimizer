@@ -11,12 +11,14 @@ using HarmonyLib;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using LeTai.Asset.TranslucentImage;
+using MagicaCloth2;
 using TMPro;
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using UnityEngine.Events;
 using UnityEngine.Profiling;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.PostProcessing;
 using UnityEngine.ResourceManagement.AsyncOperations;
 using UnityEngine.ResourceManagement.ResourceLocations;
 using UnityEngine.SceneManagement;
@@ -31,7 +33,7 @@ namespace VramOptimizer
     {
         public const string PluginGuid = "local.novicesuccubus.vram_optimizer";
         public const string PluginName = "VramOptimizer";
-        public const string PluginVersion = "1.2.1";
+        public const string PluginVersion = "1.3.0";
 
         internal static ManualLogSource LogSource;
 
@@ -87,6 +89,25 @@ namespace VramOptimizer
         internal static ConfigEntry<float> OverlaySampleIntervalSeconds;
         internal static ConfigEntry<float> TopTexturesRefreshSeconds;
         internal static ConfigEntry<bool> VerboseLog;
+
+        // [Performance]
+        internal static ConfigEntry<bool> OptimizeDynamicBones;
+        internal static ConfigEntry<float> DynamicBoneUpdateRate;
+        internal static ConfigEntry<float> DynamicBoneCullDistance;
+        internal static ConfigEntry<int> MagicaClothSimulationFrequency;
+        internal static ConfigEntry<int> OverrideSkinWeights;
+        internal static ConfigEntry<bool> CullOffscreenNpcAnimators;
+        internal static ConfigEntry<float> TranslucentImageMaxUpdateRate;
+        internal static ConfigEntry<bool> DisableExpensivePostEffects;
+        internal static ConfigEntry<bool> DisableSidePortraitPostProcess;
+        internal static ConfigEntry<float> TerrainHeightmapPixelError;
+        internal static ConfigEntry<float> TerrainDetailDistance;
+        internal static ConfigEntry<bool> DisableTerrainShadows;
+        internal static ConfigEntry<float> FoliageMaxGrassDistance;
+        internal static ConfigEntry<int> AsyncUploadTimeSliceMs;
+        internal static ConfigEntry<int> AsyncUploadBufferSizeMB;
+        internal static ConfigEntry<bool> DisableSoftParticles;
+        internal static ConfigEntry<int> OverridePixelLightCount;
 
         private Harmony _harmony;
 
@@ -260,8 +281,8 @@ namespace VramOptimizer
             TrimProcessWorkingSet = Config.Bind(
                 "MemoryAndBundles",
                 "TrimProcessWorkingSet",
-                true,
-                "切场景与 F10 清理后调用 Win32 EmptyWorkingSet 整理冷内存页，降低物理内存驻留（WorkingSet）。"
+                false,
+                "切场景与 F10 清理后调用 Win32 EmptyWorkingSet 整理冷内存页（v1.3.0 默认 false 以免 16GB+ 机器切场景缺页微卡顿；低内存电脑可改为 true）。"
             );
             CleanupCooldownSeconds = Config.Bind(
                 "MemoryAndBundles",
@@ -292,8 +313,8 @@ namespace VramOptimizer
             FontDedupIntervalSeconds = Config.Bind(
                 "Fonts",
                 "FontDedupIntervalSeconds",
-                3.0f,
-                "后台轻量巡检新刷出 NPC 重复字体的间隔（秒，0=仅切场景/F10时执行）。"
+                8.0f,
+                "后台轻量巡检新刷出 NPC 重复字体与动态骨骼的间隔（秒，v1.3.0 默认 8，0=仅切场景/F10时执行）。"
             );
             OptimizeDynamicFontAtlases = Config.Bind(
                 "Fonts",
@@ -350,6 +371,110 @@ namespace VramOptimizer
                 "VerboseLog",
                 true,
                 "输出每次场景优化、释放数量与显存占用统计日志。"
+            );
+
+            // [Performance]
+            OptimizeDynamicBones = Config.Bind(
+                "Performance",
+                "OptimizeDynamicBones",
+                true,
+                "优化场景与 NPC 的 DynamicBone 更新频率与远距自动休眠（显著降低多 NPC 场景 CPU 占用）。"
+            );
+            DynamicBoneUpdateRate = Config.Bind(
+                "Performance",
+                "DynamicBoneUpdateRate",
+                30f,
+                "DynamicBone 目标更新频率（Hz，默认 30；<=0 不修改）。"
+            );
+            DynamicBoneCullDistance = Config.Bind(
+                "Performance",
+                "DynamicBoneCullDistance",
+                18f,
+                "DynamicBone 超过此距离自动休眠（米，默认 18；<=0 不开启远距休眠）。"
+            );
+            MagicaClothSimulationFrequency = Config.Bind(
+                "Performance",
+                "MagicaClothSimulationFrequency",
+                45,
+                "MagicaCloth2 布料物理模拟频率（30~90，默认 45，并将单帧最大子步限制为 2；<=0 不修改）。"
+            );
+            OverrideSkinWeights = Config.Bind(
+                "Performance",
+                "OverrideSkinWeights",
+                2,
+                "覆盖骨骼蒙皮权重上限：-1/0=沿用游戏设置，1=OneBone，2=TwoBones(推荐，省 CPU/GPU 蒙皮开销)，4=FourBones。"
+            );
+            CullOffscreenNpcAnimators = Config.Bind(
+                "Performance",
+                "CullOffscreenNpcAnimators",
+                true,
+                "将屏幕外 NPC 的 Animator 设为 CullUpdateTransforms（不触碰主角、立绘与 UI 动画）。"
+            );
+            TranslucentImageMaxUpdateRate = Config.Bind(
+                "Performance",
+                "TranslucentImageMaxUpdateRate",
+                15f,
+                "限制 TranslucentImage 全屏模糊源最大刷新率（Hz，默认 15，大幅降低每帧 2K RT 拷贝开销；<=0 不限制）。"
+            );
+            DisableExpensivePostEffects = Config.Bind(
+                "Performance",
+                "DisableExpensivePostEffects",
+                true,
+                "关闭 PostProcessVolume 中高开销的 AmbientOcclusion / DepthOfField / MotionBlur / ScreenSpaceReflections（保留调色/泛光/暗角）。"
+            );
+            DisableSidePortraitPostProcess = Config.Bind(
+                "Performance",
+                "DisableSidePortraitPostProcess",
+                true,
+                "关闭侧边立绘相机 MainCharCam 的 PostProcessLayer（保留原生 512×1024 清晰度，减少双相机冗余后处理）。"
+            );
+            TerrainHeightmapPixelError = Config.Bind(
+                "Performance",
+                "TerrainHeightmapPixelError",
+                16f,
+                "提高地形 LOD 容差 heightmapPixelError（默认 16，显著降低 16 块地形顶点开销；<=0 不修改）。"
+            );
+            TerrainDetailDistance = Config.Bind(
+                "Performance",
+                "TerrainDetailDistance",
+                40f,
+                "限制地形细节草渲染距离 detailObjectDistance（米，默认 40，并将密度上限压至 0.5；<=0 不修改）。"
+            );
+            DisableTerrainShadows = Config.Bind(
+                "Performance",
+                "DisableTerrainShadows",
+                true,
+                "关闭地形自身投射阴影（shadowCastingMode=Off，户外场景几乎无感且大幅省阴影 Pass）。"
+            );
+            FoliageMaxGrassDistance = Config.Bind(
+                "Performance",
+                "FoliageMaxGrassDistance",
+                45f,
+                "限制 CritiasFoliage 草丛最大渲染距离（米，默认 45；<=0 不修改）。"
+            );
+            AsyncUploadTimeSliceMs = Config.Bind(
+                "Performance",
+                "AsyncUploadTimeSliceMs",
+                8,
+                "Unity 异步贴图/网格上传每帧时间片（ms，默认 8；<=0 不修改）。"
+            );
+            AsyncUploadBufferSizeMB = Config.Bind(
+                "Performance",
+                "AsyncUploadBufferSizeMB",
+                64,
+                "Unity 异步上传环形缓冲区大小（MB，默认 64，平滑切图与换装卡顿；<=0 不修改）。"
+            );
+            DisableSoftParticles = Config.Bind(
+                "Performance",
+                "DisableSoftParticles",
+                true,
+                "关闭软粒子深度混合开销（QualitySettings.softParticles=false）。"
+            );
+            OverridePixelLightCount = Config.Bind(
+                "Performance",
+                "OverridePixelLightCount",
+                2,
+                "限制前向渲染逐像素灯光数（默认 2；<0 不修改）。"
             );
 
             _harmony = new Harmony(PluginGuid);
@@ -422,6 +547,12 @@ namespace VramOptimizer
         private static readonly List<Texture> _createdSkyboxTextures = new List<Texture>();
         private static readonly List<RenderTexture> _createdPortraitRTs = new List<RenderTexture>();
         private static readonly HashSet<IntPtr> _unloadedOrphanFontPtrs = new HashSet<IntPtr>();
+        private static int _lastMagicaFreq = -1;
+        private static readonly HashSet<IntPtr> _disabledPortraitPP = new HashSet<IntPtr>();
+
+        internal static float LastFps;
+        internal static float LastFrameMs;
+        internal static float LastLow1Fps;
 
         internal static int SnapPowerOfTwo(int value, int min, int max)
         {
@@ -552,10 +683,46 @@ namespace VramOptimizer
                     }
                 }
 
-                if (updatedData > 0 && VramOptimizerPlugin.VerboseLog.Value)
+                // Performance tuning for all terrains (LOD error, detail grass distance/density, terrain shadows)
+                float targetErr = VramOptimizerPlugin.TerrainHeightmapPixelError.Value;
+                float targetDetailDist = VramOptimizerPlugin.TerrainDetailDistance.Value;
+                bool disableShd = VramOptimizerPlugin.DisableTerrainShadows.Value;
+                int perfTouched = 0;
+
+                for (int i = 0; i < terrains.Count; i++)
+                {
+                    var t = terrains[i];
+                    bool changed = false;
+                    if (targetErr > 0f && t.heightmapPixelError < targetErr)
+                    {
+                        t.heightmapPixelError = targetErr;
+                        changed = true;
+                    }
+                    if (targetDetailDist > 0f)
+                    {
+                        if (t.detailObjectDistance > targetDetailDist)
+                        {
+                            t.detailObjectDistance = targetDetailDist;
+                            changed = true;
+                        }
+                        if (t.detailObjectDensity > 0.5f)
+                        {
+                            t.detailObjectDensity = 0.5f;
+                            changed = true;
+                        }
+                    }
+                    if (disableShd && t.shadowCastingMode != ShadowCastingMode.Off)
+                    {
+                        t.shadowCastingMode = ShadowCastingMode.Off;
+                        changed = true;
+                    }
+                    if (changed) perfTouched++;
+                }
+
+                if ((updatedData > 0 || perfTouched > 0) && VramOptimizerPlugin.VerboseLog.Value)
                 {
                     VramOptimizerPlugin.LogSource.LogInfo(
-                        $"[Terrain] ({reason}) Lowered baseMapResolution -> {targetRes} on {updatedData} TerrainData ({flushedTerrains} terrain(s) flushed)."
+                        $"[Terrain] ({reason}) baseMapRes->{targetRes} ({updatedData} data, {flushedTerrains} flushed) | perfTuned={perfTouched} terrain(s)."
                     );
                 }
             }
@@ -1142,17 +1309,38 @@ namespace VramOptimizer
                     QualitySettings.lodBias = lodBias;
                 }
 
+                int skinW = VramOptimizerPlugin.OverrideSkinWeights.Value;
+                if (skinW == 1) QualitySettings.skinWeights = SkinWeights.OneBone;
+                else if (skinW == 2) QualitySettings.skinWeights = SkinWeights.TwoBones;
+                else if (skinW == 4) QualitySettings.skinWeights = SkinWeights.FourBones;
+
+                int uploadSlice = VramOptimizerPlugin.AsyncUploadTimeSliceMs.Value;
+                if (uploadSlice > 0) QualitySettings.asyncUploadTimeSlice = uploadSlice;
+
+                int uploadBuf = VramOptimizerPlugin.AsyncUploadBufferSizeMB.Value;
+                if (uploadBuf > 0) QualitySettings.asyncUploadBufferSize = uploadBuf;
+
+                if (VramOptimizerPlugin.DisableSoftParticles.Value)
+                {
+                    QualitySettings.softParticles = false;
+                }
+
+                int pxLights = VramOptimizerPlugin.OverridePixelLightCount.Value;
+                if (pxLights >= 0) QualitySettings.pixelLightCount = pxLights;
+
                 if (VramOptimizerPlugin.VerboseLog.Value)
                 {
                     VramOptimizerPlugin.LogSource.LogInfo(
                         $"[Settings] Applied ({reason}): mipLimit={QualitySettings.globalTextureMipmapLimit}, " +
                         $"streaming={QualitySettings.streamingMipmapsActive}({QualitySettings.streamingMipmapsMemoryBudget:F0}MB), " +
                         $"AA={QualitySettings.antiAliasing}, shadowRes={QualitySettings.shadowResolution}, " +
-                        $"cascades={QualitySettings.shadowCascades}, shadowDist={QualitySettings.shadowDistance:F0}, lodBias={QualitySettings.lodBias:F2}"
+                        $"cascades={QualitySettings.shadowCascades}, shadowDist={QualitySettings.shadowDistance:F0}, lodBias={QualitySettings.lodBias:F2}, " +
+                        $"skinW={QualitySettings.skinWeights}, pxLights={QualitySettings.pixelLightCount}, softPart={QualitySettings.softParticles}"
                     );
                 }
 
                 OptimizeMainCameraAndTranslucent(reason);
+                OptimizeMagicaCloth(reason);
             }
             catch (Exception ex)
             {
@@ -1169,9 +1357,11 @@ namespace VramOptimizer
             try
             {
                 int targetDs = VramOptimizerPlugin.TranslucentImageDownsample.Value;
-                if (targetDs >= 0)
+                float maxRate = VramOptimizerPlugin.TranslucentImageMaxUpdateRate.Value;
+                if (targetDs >= 0 || maxRate > 0f)
                 {
                     int dsChanged = 0;
+                    int rateChanged = 0;
                     var rawSources = UnityEngine.Object.FindObjectsOfType(Il2CppType.Of<TranslucentImageSource>(), true);
                     if (rawSources != null)
                     {
@@ -1179,16 +1369,21 @@ namespace VramOptimizer
                         {
                             var src = rawSources[i]?.TryCast<TranslucentImageSource>();
                             if (src == null) continue;
-                            if (src.Downsample < targetDs)
+                            if (targetDs >= 0 && src.Downsample < targetDs)
                             {
                                 src.Downsample = targetDs;
                                 dsChanged++;
                             }
+                            if (maxRate > 0f && (src.MaxUpdateRate <= 0f || src.MaxUpdateRate > maxRate))
+                            {
+                                src.MaxUpdateRate = maxRate;
+                                rateChanged++;
+                            }
                         }
                     }
-                    if (dsChanged > 0 && VramOptimizerPlugin.VerboseLog.Value)
+                    if ((dsChanged > 0 || rateChanged > 0) && VramOptimizerPlugin.VerboseLog.Value)
                     {
-                        VramOptimizerPlugin.LogSource.LogInfo($"[Translucent] ({reason}) Set Downsample={targetDs} on {dsChanged} source(s).");
+                        VramOptimizerPlugin.LogSource.LogInfo($"[Translucent] ({reason}) Downsample={targetDs}({dsChanged}), MaxUpdateRate={maxRate:F0}Hz({rateChanged}).");
                     }
                 }
 
@@ -1235,6 +1430,19 @@ namespace VramOptimizer
                 {
                     cam.allowHDR = false;
                     cam.allowMSAA = false;
+
+                    if (VramOptimizerPlugin.DisableSidePortraitPostProcess.Value)
+                    {
+                        var ppl = cam.GetComponent(Il2CppType.Of<PostProcessLayer>())?.TryCast<PostProcessLayer>();
+                        if (ppl != null && ppl.enabled)
+                        {
+                            ppl.enabled = false;
+                            if (VramOptimizerPlugin.VerboseLog.Value && _disabledPortraitPP.Add(ppl.Pointer))
+                            {
+                                VramOptimizerPlugin.LogSource.LogInfo($"[SidePortrait] Disabled PostProcessLayer on camera='{cam.name}'.");
+                            }
+                        }
+                    }
 
                     int maxH = VramOptimizerPlugin.SidePortraitMaxHeight.Value;
                     if (maxH > 0)
@@ -2587,11 +2795,222 @@ namespace VramOptimizer
             }
         }
 
+        internal static void OptimizeMagicaCloth(string reason)
+        {
+            int targetFreq = VramOptimizerPlugin.MagicaClothSimulationFrequency.Value;
+            if (targetFreq <= 0) return;
+            targetFreq = Math.Clamp(targetFreq, 30, 90);
+            try
+            {
+                var tm = MagicaManager.Time;
+                if (tm == null || !tm.isValid) return;
+
+                bool changed = false;
+                if (_lastMagicaFreq != targetFreq || tm.simulationFrequency > targetFreq)
+                {
+                    MagicaManager.SetSimulationFrequency(targetFreq);
+                    _lastMagicaFreq = targetFreq;
+                    changed = true;
+                }
+                if (tm.maxSimulationCountPerFrame > 2)
+                {
+                    tm.maxSimulationCountPerFrame = 2;
+                    changed = true;
+                }
+                if (changed && VramOptimizerPlugin.VerboseLog.Value)
+                {
+                    VramOptimizerPlugin.LogSource.LogInfo(
+                        $"[Perf:MagicaCloth] ({reason}) Set simulationFrequency={targetFreq}Hz, maxSteps={tm.maxSimulationCountPerFrame}."
+                    );
+                }
+            }
+            catch
+            {
+                // MagicaManager may not be initialized yet during early boot
+            }
+        }
+
+        internal static void OptimizeDynamicBonesAndNpcAnimators(string reason)
+        {
+            int changedBones = 0;
+            int changedAnims = 0;
+
+            if (VramOptimizerPlugin.OptimizeDynamicBones.Value)
+            {
+                try
+                {
+                    float rate = VramOptimizerPlugin.DynamicBoneUpdateRate.Value;
+                    float cullDist = VramOptimizerPlugin.DynamicBoneCullDistance.Value;
+                    Transform refTrans = null;
+                    try { refTrans = Camera.main?.transform; } catch { }
+
+                    var rawBones = UnityEngine.Object.FindObjectsOfType(Il2CppType.Of<DynamicBone>(), true);
+                    if (rawBones != null)
+                    {
+                        for (int i = 0; i < rawBones.Length; i++)
+                        {
+                            var db = rawBones[i]?.TryCast<DynamicBone>();
+                            if (db == null) continue;
+                            bool touched = false;
+                            if (rate > 0f && (db.m_UpdateRate <= 0f || db.m_UpdateRate > rate))
+                            {
+                                db.m_UpdateRate = rate;
+                                touched = true;
+                            }
+                            if (cullDist > 0f)
+                            {
+                                if (!db.m_DistantDisable)
+                                {
+                                    db.m_DistantDisable = true;
+                                    touched = true;
+                                }
+                                if (db.m_DistanceToObject <= 0f || db.m_DistanceToObject > cullDist)
+                                {
+                                    db.m_DistanceToObject = cullDist;
+                                    touched = true;
+                                }
+                                if (db.m_ReferenceObject == null && refTrans != null)
+                                {
+                                    db.m_ReferenceObject = refTrans;
+                                    touched = true;
+                                }
+                            }
+                            if (touched) changedBones++;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    VramOptimizerPlugin.LogSource.LogWarning($"[Perf:DynBone] Error ({reason}): {ex.Message}");
+                }
+            }
+
+            if (VramOptimizerPlugin.CullOffscreenNpcAnimators.Value)
+            {
+                try
+                {
+                    var npcStateType = Il2CppType.Of<ProjectTarkovH.NPCStateControl>();
+                    var npcMoveType = Il2CppType.Of<NPCMovementController>();
+                    var rawAnims = UnityEngine.Object.FindObjectsOfType(Il2CppType.Of<Animator>(), true);
+                    if (rawAnims != null)
+                    {
+                        for (int i = 0; i < rawAnims.Length; i++)
+                        {
+                            var anim = rawAnims[i]?.TryCast<Animator>();
+                            if (anim == null || anim.cullingMode != AnimatorCullingMode.AlwaysAnimate) continue;
+                            bool isNpc = anim.GetComponentInParent(npcStateType) != null ||
+                                         anim.GetComponentInParent(npcMoveType) != null;
+                            if (!isNpc) continue;
+                            anim.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+                            changedAnims++;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    VramOptimizerPlugin.LogSource.LogWarning($"[Perf:NpcAnim] Error ({reason}): {ex.Message}");
+                }
+            }
+
+            if ((changedBones > 0 || changedAnims > 0) && VramOptimizerPlugin.VerboseLog.Value)
+            {
+                VramOptimizerPlugin.LogSource.LogInfo(
+                    $"[Perf:DynBone/NPC] ({reason}) Tuned {changedBones} DynamicBone(s) (rate={VramOptimizerPlugin.DynamicBoneUpdateRate.Value:F0}Hz, cull={VramOptimizerPlugin.DynamicBoneCullDistance.Value:F0}m), culled {changedAnims} NPC Animator(s)."
+                );
+            }
+        }
+
+        internal static void OptimizePostProcessingAndFoliage(string reason)
+        {
+            int disabledEffects = 0;
+            var fxNames = new HashSet<string>(StringComparer.Ordinal);
+            int tunedFoliage = 0;
+
+            if (VramOptimizerPlugin.DisableExpensivePostEffects.Value)
+            {
+                try
+                {
+                    var rawVols = UnityEngine.Object.FindObjectsOfType(Il2CppType.Of<PostProcessVolume>(), true);
+                    if (rawVols != null)
+                    {
+                        for (int i = 0; i < rawVols.Length; i++)
+                        {
+                            var vol = rawVols[i]?.TryCast<PostProcessVolume>();
+                            if (vol == null) continue;
+                            var profile = vol.sharedProfile != null ? vol.sharedProfile : vol.profile;
+                            var settings = profile?.settings;
+                            if (settings == null) continue;
+
+                            for (int j = 0; j < settings.Count; j++)
+                            {
+                                var s = settings[j];
+                                if (s == null || !s.active) continue;
+                                string matched = null;
+                                if (s.TryCast<AmbientOcclusion>() != null) matched = "AO";
+                                else if (s.TryCast<DepthOfField>() != null) matched = "DoF";
+                                else if (s.TryCast<MotionBlur>() != null) matched = "MotionBlur";
+                                else if (s.TryCast<ScreenSpaceReflections>() != null) matched = "SSR";
+
+                                if (matched != null)
+                                {
+                                    s.active = false;
+                                    disabledEffects++;
+                                    fxNames.Add(matched);
+                                }
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    VramOptimizerPlugin.LogSource.LogWarning($"[Perf:PostFX] Error ({reason}): {ex.Message}");
+                }
+            }
+
+            float maxGrass = VramOptimizerPlugin.FoliageMaxGrassDistance.Value;
+            if (maxGrass > 0f)
+            {
+                try
+                {
+                    var rawFol = UnityEngine.Object.FindObjectsOfType(Il2CppType.Of<CritiasFoliage.FoliageRenderer>(), true);
+                    if (rawFol != null)
+                    {
+                        for (int i = 0; i < rawFol.Length; i++)
+                        {
+                            var fr = rawFol[i]?.TryCast<CritiasFoliage.FoliageRenderer>();
+                            if (fr == null) continue;
+                            if (fr.m_MaxDistanceGrass > maxGrass)
+                            {
+                                fr.m_MaxDistanceGrass = maxGrass;
+                                fr.m_MaxDistanceGrassSqr = maxGrass * maxGrass;
+                                tunedFoliage++;
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    VramOptimizerPlugin.LogSource.LogWarning($"[Perf:Foliage] Error ({reason}): {ex.Message}");
+                }
+            }
+
+            if ((disabledEffects > 0 || tunedFoliage > 0) && VramOptimizerPlugin.VerboseLog.Value)
+            {
+                string fxList = fxNames.Count > 0 ? string.Join(",", fxNames) : "none";
+                VramOptimizerPlugin.LogSource.LogInfo(
+                    $"[Perf:PostFX/Foliage] ({reason}) Disabled {disabledEffects} PostFX setting(s) [{fxList}], tuned {tunedFoliage} FoliageRenderer(s) (grassDist<={maxGrass:F0}m)."
+                );
+            }
+        }
+
         internal static (int releasedPins, int releasedSprites) PerformFullCleanup(string reason, bool force)
         {
             int pins = ReleaseDressPins();
             int sprites = PruneUnusedSpriteCache();
             OptimizeTerrains(reason);
+            OptimizePostProcessingAndFoliage(reason);
+            OptimizeDynamicBonesAndNpcAnimators(reason);
+            OptimizeMagicaCloth(reason);
             DownsampleSceneLightmaps(reason);
             DownsampleSceneSkybox(reason);
             DeduplicateFontAtlases(reason);
@@ -2644,7 +3063,8 @@ namespace VramOptimizer
                 }
 
                 VramOptimizerPlugin.LogSource.LogInfo(
-                    $"[Stats:{tag}] GPU='{SystemInfo.graphicsDeviceName}' ({SystemInfo.graphicsMemorySize} MB) | " +
+                    $"[Stats:{tag}] FPS={LastFps:F1}(1%L={LastLow1Fps:F1}) | " +
+                    $"GPU='{SystemInfo.graphicsDeviceName}' ({SystemInfo.graphicsMemorySize} MB) | " +
                     $"TexMem={curTexMB:F1} MB (nonStream={nonStrMB:F1} MB, desired={desTexMB:F1} MB) | " +
                     $"mipLim={QualitySettings.globalTextureMipmapLimit}, AA={QualitySettings.antiAliasing}, casc={QualitySettings.shadowCascades} | " +
                     $"pins={pinCount}, spriteCache={globalSpriteCount}, dmSpriteHandles={dmSpriteCount} | " +
@@ -2880,6 +3300,44 @@ namespace VramOptimizer
         private string _gpuName = "";
         private int _gpuVramMB;
 
+        private readonly float[] _frameDt = new float[HistoryCapacity];
+        private int _frameDtIdx;
+        private int _frameDtCount;
+        private float _curFps;
+        private float _curFrameMs;
+        private float _low1Fps;
+
+        public void RecordFrame(float unscaledDt)
+        {
+            if (unscaledDt <= 0.0001f || unscaledDt > 1f) return;
+            _frameDt[_frameDtIdx] = unscaledDt;
+            _frameDtIdx = (_frameDtIdx + 1) % HistoryCapacity;
+            if (_frameDtCount < HistoryCapacity) _frameDtCount++;
+        }
+
+        private void ComputeFpsStats()
+        {
+            if (_frameDtCount < 4) return;
+            float sum = 0f;
+            float max1 = 0f, max2 = 0f;
+            for (int i = 0; i < _frameDtCount; i++)
+            {
+                float d = _frameDt[i];
+                sum += d;
+                if (d >= max1) { max2 = max1; max1 = d; }
+                else if (d > max2) { max2 = d; }
+            }
+            float avgDt = sum / _frameDtCount;
+            _curFrameMs = avgDt * 1000f;
+            _curFps = avgDt > 0.0001f ? (1f / avgDt) : 0f;
+            float worstDt = max2 > 0.0001f ? (max1 + max2) * 0.5f : max1;
+            _low1Fps = worstDt > 0.0001f ? (1f / worstDt) : 0f;
+
+            VramOptimizerCore.LastFps = _curFps;
+            VramOptimizerCore.LastFrameMs = _curFrameMs;
+            VramOptimizerCore.LastLow1Fps = _low1Fps;
+        }
+
         private string _toastText;
         private float _toastExpireTime;
 
@@ -2960,6 +3418,7 @@ namespace VramOptimizer
             if ((now - _lastSampleTime) >= sampleInterval)
             {
                 _lastSampleTime = now;
+                ComputeFpsStats();
                 SampleNow();
                 if (Visible)
                 {
@@ -3635,11 +4094,15 @@ namespace VramOptimizer
 
             float cy = y + 36f;
 
-            // GPU & Scene line
-            string shortGpu = Truncate(_gpuName, 34);
-            string shortScene = Truncate(_activeSceneName, 18);
-            GUI.Label(new Rect(x + 10f, cy, panelW - 20f, 16f),
-                $"GPU: {shortGpu} ({_gpuVramMB} MB)  |  Scene: {shortScene}", _smallStyle);
+            // GPU & Scene & FPS line
+            string shortGpu = Truncate(_gpuName, 24);
+            string shortScene = Truncate(_activeSceneName, 14);
+            GUI.Label(new Rect(x + 10f, cy, panelW - 155f, 16f),
+                $"GPU: {shortGpu}  |  {shortScene}", _smallStyle);
+            _smallStyle.normal.textColor = _curFps >= 55f ? ColOkMint : (_curFps >= 30f ? ColWarnAmber : ColAlertCoral);
+            GUI.Label(new Rect(panel.xMax - 150f, cy, 140f, 16f),
+                $"FPS:{_curFps:F0} ({_curFrameMs:F1}ms | 1%L {_low1Fps:F0})", _smallStyle);
+            _smallStyle.normal.textColor = ColMutedText;
             cy += 19f;
 
             // 3 KPI metric cards
@@ -3914,6 +4377,9 @@ namespace VramOptimizer
             }
 
             VramOptimizerCore.OptimizeTerrains($"SceneLoaded:{sceneName}");
+            VramOptimizerCore.OptimizePostProcessingAndFoliage($"SceneLoaded:{sceneName}");
+            VramOptimizerCore.OptimizeDynamicBonesAndNpcAnimators($"SceneLoaded:{sceneName}");
+            VramOptimizerCore.OptimizeMagicaCloth($"SceneLoaded:{sceneName}");
             VramOptimizerCore.DownsampleSceneLightmaps($"SceneLoaded:{sceneName}");
             VramOptimizerCore.DownsampleSceneSkybox($"SceneLoaded:{sceneName}");
 
@@ -3944,12 +4410,14 @@ namespace VramOptimizer
         public void Update()
         {
             float now = Time.realtimeSinceStartup;
+            _overlay?.RecordFrame(Time.unscaledDeltaTime);
             _overlay?.Tick(now);
 
             float dedupInterval = VramOptimizerPlugin.FontDedupIntervalSeconds.Value;
             if (dedupInterval > 0f && (now - _lastFontDedupTime) >= dedupInterval)
             {
                 _lastFontDedupTime = now;
+                VramOptimizerCore.OptimizeDynamicBonesAndNpcAnimators("AutoTick");
                 var (uStatic, cDyn, savedMB) = VramOptimizerCore.DeduplicateFontAtlases("AutoTick");
                 if (uStatic > 0 || cDyn > 0)
                 {
