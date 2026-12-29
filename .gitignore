@@ -1,0 +1,10 @@
+*.log
+*.pdb
+*.tmp
+*.user
+.vs/
+.vscode/
+obj/
+bin/
+Thumbs.db
+.DS_Store
