@@ -2,6 +2,8 @@
 
 面向 **NoviceSuccubusLillia**（Unity `2022.3.62f2` Built-in 管线 + IL2CPP + BepInEx 6）的无损运行时显存优化与调试监控插件。
 
+> **版本兼容性说明**：本插件基于并适用于 **NoviceSuccubusLillia 游戏版本 `v1.1`**。若游戏更新至更高版本（`> v1.1`），因 IL2CPP 符号、场景资源或字段签名可能发生变化，请使用 **AI 工具**（如 Antigravity / Claude Code / Codex 等）基于新版 `BepInEx\interop\` 重新扫描接口并自动适配兼容后再重新编译使用。
+
 ---
 
 ## 一、背景与显存根因
@@ -50,7 +52,7 @@
 
 ## 三、安装、启用与卸载
 
-- **运行环境**：已安装 BepInEx 6 (IL2CPP) 的 `NoviceSuccubusLillia` 游戏目录（与 `MosaicOff.dll` 完全兼容）。
+- **运行环境**：已安装 BepInEx 6 (IL2CPP) 的 **NoviceSuccubusLillia `v1.1`** 游戏目录（与 `MosaicOff.dll` 完全兼容；更高游戏版本请使用 AI 工具重新适配并编译）。
 - **安装位置**：将预编译产物 [`dist/VramOptimizer.dll`](dist/VramOptimizer.dll)（或自行构建的 `VramOptimizer.dll`）放入游戏目录下的 `BepInEx\plugins\`；如需预设配置，可将 [`config/local.novicesuccubus.vram_optimizer.cfg`](config/local.novicesuccubus.vram_optimizer.cfg) 复制到 `BepInEx\config\`。
 - **插件完全无损**：不修改任何游戏原资源文件、存档或可执行程序。
 - **卸载方式**：直接删除 `BepInEx\plugins\VramOptimizer.dll`（可选一并删除 `BepInEx\config\local.novicesuccubus.vram_optimizer.cfg`）。
